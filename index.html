@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>BLOCK PUZZLE ARCADE</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Share+Tech+Mono&display=swap');
+
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none}
+
+:root{
+  --bg:#070B11;
+  --grid-bg:#0B1018;
+  --cell:#0F1825;
+  --cell-glow:#1A2840;
+  --hud:#0A0F1A;
+  --c1:#FF3A3A;--c1s:#FF7070;
+  --c2:#00E5FF;--c2s:#80F0FF;
+  --c3:#FFD600;--c3s:#FFE97A;
+  --c4:#39FF14;--c4s:#90FF70;
+  --c5:#BF5FFF;--c5s:#DD99FF;
+  --c6:#FF7C00;--c6s:#FFB060;
+  --c7:#2979FF;--c7s:#82B0FF;
+  --glow-size:8px;
+}
+
+html,body{width:100%;height:100%;background:var(--bg);overflow:hidden}
+
+#app{
+  width:100%;height:100%;
+  display:flex;flex-direction:column;align-items:center;
+  background:var(--bg);
+  position:relative;overflow:hidden;
+}
+
+/* ── SCANLINES overlay ── */
+#app::before{
+  content:'';position:absolute;inset:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.18) 3px,rgba(0,0,0,.18) 4px);
+  pointer-events:none;z-index:999;
+}
+
+/* ── PARTICLES BG ── */
+#particles{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.spark{position:absolute;width:3px;height:3px;border-radius:50%;animation:rise linear infinite;opacity:0}
+@keyframes rise{
+  0%{transform:translateY(0) scale(1);opacity:.7}
+  80%{opacity:.4}
+  100%{transform:translateY(-100vh) scale(0);opacity:0}
+}
+
+/* ── HUD TOP ── */
+#hud{
+  width:100%;max-width:420px;
+  display:flex;justify-content:space-between;align-items:center;
+  padding:10px 14px 6px;
+  background:var(--hud);
+  border-bottom:1px solid #1A2840;
+  z-index:10;position:relative;
+  flex-shrink:0;
+}
+#logo{
+  font-family:'Orbitron',monospace;font-size:13px;font-weight:900;
+  color:var(--c2);letter-spacing:2px;
+  text-shadow:0 0 10px var(--c2);
+}
+.hud-block{text-align:center}
+.hud-val{font-family:'Orbitron',monospace;font-size:20px;font-weight:700;color:#FFF;line-height:1}
+.hud-lbl{font-family:'Share Tech Mono',monospace;font-size:9px;color:#3A5070;letter-spacing:1.5px;margin-top:2px}
+#best-val{color:var(--c3);text-shadow:0 0 8px var(--c3)}
+
+/* ── COMBO BANNER ── */
+#combo-banner{
+  font-family:'Orbitron',monospace;font-size:14px;font-weight:900;
+  color:var(--c3);text-shadow:0 0 15px var(--c3),0 0 30px var(--c3s);
+  letter-spacing:3px;
+  opacity:0;transition:opacity .2s;
+  position:absolute;top:56px;left:50%;transform:translateX(-50%);
+  z-index:20;white-space:nowrap;
+  pointer-events:none;
+}
+#combo-banner.show{opacity:1}
+
+/* ── GRID AREA ── */
+#grid-wrap{
+  flex:1;width:100%;max-width:420px;
+  display:flex;align-items:center;justify-content:center;
+  padding:8px 12px 4px;
+  position:relative;z-index:5;
+  min-height:0;
+}
+#grid{
+  display:grid;
+  gap:3px;
+  padding:6px;
+  background:var(--grid-bg);
+  border:1px solid #1A2840;
+  border-radius:8px;
+  box-shadow:0 0 30px rgba(0,229,255,.05),inset 0 0 20px rgba(0,0,0,.5);
+}
+.cell{
+  width:100%;aspect-ratio:1;
+  background:var(--cell);
+  border-radius:3px;
+  border:1px solid var(--cell-glow);
+  transition:background .12s,box-shadow .12s;
+  position:relative;
+}
+.cell.filled{border-color:transparent}
+.cell.ghost-valid{animation:ghostPulse .4s ease infinite alternate}
+.cell.ghost-invalid{background:rgba(255,60,60,.25)!important;box-shadow:none!important}
+@keyframes ghostPulse{from{opacity:.5}to{opacity:.85}}
+.cell.clearing{animation:clearFlash .35s ease forwards}
+@keyframes clearFlash{
+  0%{background:#FFF;box-shadow:0 0 20px #FFF}
+  40%{background:#FFF;box-shadow:0 0 40px #FFF,0 0 60px rgba(255,255,255,.5)}
+  100%{background:var(--cell);box-shadow:none;border-color:var(--cell-glow)}
+}
+
+/* ── TRAY ── */
+#tray{
+  width:100%;max-width:420px;
+  display:flex;justify-content:space-around;align-items:center;
+  padding:6px 10px 10px;
+  background:var(--hud);
+  border-top:1px solid #1A2840;
+  z-index:10;position:relative;
+  flex-shrink:0;
+  min-height:120px;
+}
+.piece-slot{
+  width:30%;max-width:110px;
+  aspect-ratio:1;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--grid-bg);
+  border:1px solid #1A2840;
+  border-radius:8px;
+  cursor:grab;position:relative;
+  transition:transform .15s,box-shadow .15s;
+}
+.piece-slot:active{cursor:grabbing}
+.piece-slot.dragging{opacity:.4;transform:scale(.9)}
+.piece-slot.empty{opacity:.3;cursor:default}
+.piece-canvas{display:block}
+
+/* ── DRAG GHOST ── */
+#drag-ghost{
+  position:fixed;pointer-events:none;z-index:500;
+  transform:translate(-50%,-50%) scale(1.1);
+  display:none;
+}
+
+/* ── FLOATING SCORE ── */
+.float-score{
+  position:absolute;
+  font-family:'Orbitron',monospace;font-size:14px;font-weight:700;
+  color:#FFF;text-shadow:0 0 10px currentColor;
+  pointer-events:none;z-index:50;
+  animation:floatUp .9s ease forwards;
+}
+@keyframes floatUp{
+  0%{opacity:1;transform:translateY(0) scale(1)}
+  100%{opacity:0;transform:translateY(-60px) scale(.7)}
+}
+
+/* ── GAME OVER PANEL ── */
+#over-panel{
+  display:none;position:fixed;inset:0;z-index:900;
+  background:rgba(4,8,14,.92);
+  align-items:center;justify-content:center;
+  backdrop-filter:blur(4px);
+}
+#over-panel.show{display:flex}
+#over-card{
+  background:#0A1020;
+  border:1px solid #1E3050;
+  border-radius:16px;
+  padding:32px 28px;
+  text-align:center;
+  max-width:300px;width:88%;
+  box-shadow:0 0 60px rgba(0,229,255,.1);
+}
+#over-emoji{font-size:52px;margin-bottom:8px;display:block}
+#over-title{
+  font-family:'Orbitron',monospace;font-size:22px;font-weight:900;
+  color:var(--c2);text-shadow:0 0 15px var(--c2);
+  letter-spacing:2px;margin-bottom:4px;
+}
+#over-sub{
+  font-family:'Share Tech Mono',monospace;font-size:13px;
+  color:#4A6888;margin-bottom:18px;line-height:1.6;
+}
+#over-stars{font-size:28px;margin-bottom:20px}
+#over-btn{
+  width:100%;padding:14px;
+  background:var(--c2);color:#000;
+  border:none;border-radius:10px;
+  font-family:'Orbitron',monospace;font-size:14px;font-weight:900;
+  letter-spacing:2px;cursor:pointer;
+  box-shadow:0 0 20px rgba(0,229,255,.4);
+  transition:transform .1s,box-shadow .1s;
+}
+#over-btn:active{transform:scale(.97);box-shadow:0 0 10px rgba(0,229,255,.2)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="particles"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="logo">BLOCK<br>PUZZLE</div>
+    <div class="hud-block">
+      <div class="hud-val" id="score-val">0</div>
+      <div class="hud-lbl">SCORE</div>
+    </div>
+    <div class="hud-block">
+      <div class="hud-val" id="best-val">0</div>
+      <div class="hud-lbl">BEST</div>
+    </div>
+    <div class="hud-block">
+      <div class="hud-val" id="combo-val" style="color:var(--c5);text-shadow:0 0 8px var(--c5)">x1</div>
+      <div class="hud-lbl">COMBO</div>
+    </div>
+  </div>
+
+  <div id="combo-banner">⚡ COMBO!</div>
+
+  <!-- Grid -->
+  <div id="grid-wrap">
+    <div id="grid"></div>
+  </div>
+
+  <!-- Tray -->
+  <div id="tray">
+    <div class="piece-slot" id="slot-0"><canvas class="piece-canvas" id="pc-0"></canvas></div>
+    <div class="piece-slot" id="slot-1"><canvas class="piece-canvas" id="pc-1"></canvas></div>
+    <div class="piece-slot" id="slot-2"><canvas class="piece-canvas" id="pc-2"></canvas></div>
+  </div>
+
+  <!-- Drag Ghost -->
+  <canvas id="drag-ghost"></canvas>
+</div>
+
+<!-- Game Over -->
+<div id="over-panel">
+  <div id="over-card">
+    <span id="over-emoji">💀</span>
+    <div id="over-title">GAME OVER</div>
+    <div id="over-sub" id="over-sub"></div>
+    <div id="over-stars"></div>
+    <button id="over-btn" onclick="restartGame()">▶ JOGAR NOVAMENTE</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════
+const GW = 8, GH = 10;
+const COLORS = [
+  {fill:'#FF3A3A',glow:'rgba(255,58,58,.6)'},
+  {fill:'#00E5FF',glow:'rgba(0,229,255,.6)'},
+  {fill:'#FFD600',glow:'rgba(255,214,0,.6)'},
+  {fill:'#39FF14',glow:'rgba(57,255,20,.6)'},
+  {fill:'#BF5FFF',glow:'rgba(191,95,255,.6)'},
+  {fill:'#FF7C00',glow:'rgba(255,124,0,.6)'},
+  {fill:'#2979FF',glow:'rgba(41,121,255,.6)'},
+];
+
+// ── SHAPES ─────────────────────────────────────────────────
+const SHAPES = [
+  [[0,0]],
+  [[0,0],[1,0]],
+  [[0,0],[0,1]],
+  [[0,0],[1,0],[0,1],[1,1]],
+  [[0,0],[1,0],[2,0]],
+  [[0,0],[0,1],[0,2]],
+  [[0,0],[1,0],[2,0],[3,0]],
+  [[0,0],[0,1],[0,2],[0,3]],
+  [[0,0],[0,1],[1,1],[2,1]],
+  [[0,0],[1,0],[0,1],[0,2]],
+  [[0,2],[1,0],[1,1],[1,2]],
+  [[0,0],[1,0],[2,0],[2,1]],
+  [[0,1],[1,1],[2,0],[2,1]],
+  [[0,0],[1,0],[2,0],[1,1]],
+  [[1,0],[0,1],[1,1],[2,1]],
+  [[0,0],[1,0],[1,1],[2,1]],
+  [[1,0],[2,0],[0,1],[1,1]],
+  [[0,0],[0,1],[1,1],[1,2]],
+  [[1,0],[0,1],[1,1],[0,2]],
+  [[0,0],[1,0],[0,1]],
+  [[0,0],[1,0],[1,1]],
+  [[0,1],[1,0],[1,1]],
+  [[0,0],[0,1],[1,1]],
+  [[1,0],[0,1],[1,1],[2,1],[1,2]],
+  [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]],
+  [[0,0],[1,1],[2,2]],
+  [[2,0],[1,1],[0,2]],
+];
+
+// ═══════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════
+let grid = [];        // 0=empty, colorIdx+1=filled
+let tray = [null,null,null];
+let score = 0, best = +localStorage.getItem('bpa_best')||0;
+let combo = 0, gameOver = false;
+let cellEls = [], cellSize = 0;
+let dragSlot = -1, dragPiece = null;
+let comboTimer = null;
+
+// ═══════════════════════════════════════════════════════════
+// PARTICLES
+// ═══════════════════════════════════════════════════════════
+(function initParticles(){
+  const cont = document.getElementById('particles');
+  const cols = ['#FF3A3A','#00E5FF','#FFD600','#39FF14','#BF5FFF','#FF7C00','#2979FF'];
+  for(let i=0;i<30;i++){
+    const s = document.createElement('div');
+    s.className='spark';
+    s.style.cssText=`left:${Math.random()*100}%;bottom:${Math.random()*10}%;
+      background:${cols[i%cols.length]};
+      animation-duration:${4+Math.random()*8}s;
+      animation-delay:${Math.random()*8}s;
+      width:${2+Math.random()*3}px;height:${2+Math.random()*3}px;`;
+    cont.appendChild(s);
+  }
+})();
+
+// ═══════════════════════════════════════════════════════════
+// GRID BUILD
+// ═══════════════════════════════════════════════════════════
+function buildGrid(){
+  const gridEl = document.getElementById('grid');
+  const wrap = document.getElementById('grid-wrap');
+  const availW = wrap.clientWidth - 24;
+  const availH = wrap.clientHeight - 16;
+  cellSize = Math.floor(Math.min(availW/GW, availH/GH, 48));
+
+  gridEl.style.gridTemplateColumns = `repeat(${GW},${cellSize}px)`;
+  gridEl.innerHTML='';
+  cellEls=[];
+  grid=[];
+  for(let y=0;y<GH;y++){
+    grid.push(new Array(GW).fill(0));
+    for(let x=0;x<GW;x++){
+      const c=document.createElement('div');
+      c.className='cell';
+      c.style.width=cellSize+'px';
+      gridEl.appendChild(c);
+      cellEls.push(c);
+    }
+  }
+}
+
+function cellEl(x,y){return cellEls[y*GW+x]}
+
+function setCell(x,y,colorIdx){
+  const c=cellEl(x,y);
+  if(colorIdx===0){
+    c.style.background='';c.style.boxShadow='';
+    c.className='cell';
+  }else{
+    const col=COLORS[(colorIdx-1)%COLORS.length];
+    c.style.background=col.fill;
+    c.style.boxShadow=`0 0 ${cellSize*.4}px ${col.glow}`;
+    c.className='cell filled';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// PIECE RENDER
+// ═══════════════════════════════════════════════════════════
+function getBounds(cells){
+  let mx=0,my=0;
+  cells.forEach(([x,y])=>{if(x>mx)mx=x;if(y>my)my=y;});
+  return{w:mx+1,h:my+1};
+}
+
+function drawPieceOnCanvas(canvas, cells, colorIdx, cs, alpha=1){
+  const {w,h}=getBounds(cells);
+  const pad=2;
+  canvas.width = w*cs+pad*2;
+  canvas.height= h*cs+pad*2;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const col=COLORS[colorIdx%COLORS.length];
+  cells.forEach(([x,y])=>{
+    const px=pad+x*cs, py=pad+y*cs;
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle=col.fill;
+    ctx.shadowColor=col.fill;
+    ctx.shadowBlur=cs*.5;
+    roundRect(ctx,px+1,py+1,cs-2,cs-2,3);
+    ctx.fill();
+    // inner highlight
+    ctx.globalAlpha=alpha*.25;
+    ctx.fillStyle='#FFF';
+    ctx.shadowBlur=0;
+    roundRect(ctx,px+3,py+3,cs*.4,cs*.2,2);
+    ctx.fill();
+  });
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+// ═══════════════════════════════════════════════════════════
+// TRAY
+// ═══════════════════════════════════════════════════════════
+function randomPiece(){
+  const cells=SHAPES[Math.floor(Math.random()*SHAPES.length)];
+  const colorIdx=Math.floor(Math.random()*COLORS.length);
+  return{cells,colorIdx};
+}
+
+function fillTray(){
+  for(let i=0;i<3;i++) if(!tray[i]) tray[i]=randomPiece();
+  renderTray();
+}
+
+function renderTray(){
+  const slotW = document.getElementById('slot-0').clientWidth - 12;
+  for(let i=0;i<3;i++){
+    const slot=document.getElementById('slot-'+i);
+    const canvas=document.getElementById('pc-'+i);
+    if(!tray[i]){
+      slot.classList.add('empty');
+      canvas.width=0;canvas.height=0;
+      continue;
+    }
+    slot.classList.remove('empty','dragging');
+    const p=tray[i];
+    const {w,h}=getBounds(p.cells);
+    const cs=Math.floor(Math.min(slotW/Math.max(w,h), cellSize-2, 28));
+    drawPieceOnCanvas(canvas,p.cells,p.colorIdx,cs);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// PLACEMENT
+// ═══════════════════════════════════════════════════════════
+function canPlace(cells,ox,oy){
+  for(const[cx,cy] of cells){
+    const nx=ox+cx,ny=oy+cy;
+    if(nx<0||nx>=GW||ny<0||ny>=GH)return false;
+    if(grid[ny][nx])return false;
+  }
+  return true;
+}
+
+function placePiece(cells,colorIdx,ox,oy){
+  for(const[cx,cy] of cells){
+    const nx=ox+cx,ny=oy+cy;
+    grid[ny][nx]=colorIdx+1;
+    setCell(nx,ny,colorIdx+1);
+  }
+  score+=cells.length*10;
+  vibrate(20);
+  playTone(440,.06);
+}
+
+// ═══════════════════════════════════════════════════════════
+// LINE CLEAR
+// ═══════════════════════════════════════════════════════════
+async function checkClear(){
+  const clearCols=[], clearRows=[];
+  for(let x=0;x<GW;x++){let f=true;for(let y=0;y<GH;y++)if(!grid[y][x]){f=false;break;}if(f)clearCols.push(x);}
+  for(let y=0;y<GH;y++){let f=true;for(let x=0;x<GW;x++)if(!grid[y][x]){f=false;break;}if(f)clearRows.push(y);}
+
+  const lines=clearCols.length+clearRows.length;
+  if(!lines){combo=0;updateHUD();return;}
+
+  combo++;
+  const toClear=new Set();
+  clearCols.forEach(x=>{for(let y=0;y<GH;y++)toClear.add(y*GW+x);});
+  clearRows.forEach(y=>{for(let x=0;x<GW;x++)toClear.add(y*GW+x);});
+
+  // Flash animation
+  toClear.forEach(idx=>{
+    const x=idx%GW,y=Math.floor(idx/GW);
+    cellEl(x,y).classList.add('clearing');
+  });
+
+  // Score
+  const baseScore=lines*GW*10;
+  const comboBonus=combo>1?combo*50:0;
+  const total=baseScore+comboBonus;
+  score+=total;
+  vibrate(combo>1?60:35);
+  playChord([523,659,784].slice(0,Math.min(lines+1,3)));
+
+  if(combo>1){
+    const banner=document.getElementById('combo-banner');
+    banner.textContent=`⚡ COMBO x${combo}!`;
+    banner.classList.add('show');
+    clearTimeout(comboTimer);
+    comboTimer=setTimeout(()=>banner.classList.remove('show'),1400);
+  }
+
+  floatScore('+'+total, clearRows[0]??Math.floor(GH/2), clearCols[0]??Math.floor(GW/2));
+
+  await sleep(380);
+
+  toClear.forEach(idx=>{
+    const x=idx%GW,y=Math.floor(idx/GW);
+    grid[y][x]=0;
+    setCell(x,y,0);
+    cellEl(x,y).classList.remove('clearing');
+  });
+
+  updateHUD();
+}
+
+function floatScore(text, gridY, gridX){
+  const gridEl=document.getElementById('grid');
+  const rect=gridEl.getBoundingClientRect();
+  const el=document.createElement('div');
+  el.className='float-score';
+  el.textContent=text;
+  el.style.color=COLORS[combo%COLORS.length].fill;
+  el.style.left=(rect.left + gridX*cellSize + cellSize*.5)+'px';
+  el.style.top =(rect.top  + gridY*cellSize)+'px';
+  document.body.appendChild(el);
+  setTimeout(()=>el.remove(),950);
+}
+
+// ═══════════════════════════════════════════════════════════
+// DRAG & DROP
+// ═══════════════════════════════════════════════════════════
+let ghostCells=[];
+
+function startDrag(slot, e){
+  if(gameOver||!tray[slot])return;
+  dragSlot=slot;
+  dragPiece=tray[slot];
+  document.getElementById('slot-'+slot).classList.add('dragging');
+
+  const ghost=document.getElementById('drag-ghost');
+  const cs=Math.min(cellSize, 34);
+  drawPieceOnCanvas(ghost, dragPiece.cells, dragPiece.colorIdx, cs, .9);
+  ghost.style.display='block';
+  moveDragGhost(e);
+}
+
+function moveDragGhost(e){
+  const pos=getEventPos(e);
+  const ghost=document.getElementById('drag-ghost');
+  ghost.style.left=pos.x+'px';
+  ghost.style.top =pos.y+'px';
+  // compute grid hover
+  clearGhostCells();
+  const {gx,gy}=posToGrid(pos.x,pos.y,dragPiece);
+  if(gx!==null){
+    ghostCells=[gx,gy,canPlace(dragPiece.cells,gx,gy)];
+    showGhost(dragPiece.cells,gx,gy,ghostCells[2]);
+  }
+}
+
+function endDrag(e){
+  if(dragSlot<0)return;
+  const pos=getEventPos(e);
+  clearGhostCells();
+  const ghost=document.getElementById('drag-ghost');
+  ghost.style.display='none';
+
+  const {gx,gy}=posToGrid(pos.x,pos.y,dragPiece);
+  if(gx!==null && canPlace(dragPiece.cells,gx,gy)){
+    placePiece(dragPiece.cells,dragPiece.colorIdx,gx,gy);
+    tray[dragSlot]=null;
+    document.getElementById('slot-'+dragSlot).classList.remove('dragging');
+    dragSlot=-1;dragPiece=null;
+
+    if(tray.every(t=>!t))fillTray();
+    else renderTray();
+
+    checkClear().then(()=>{ if(!checkGameOver()) updateHUD(); });
+  }else{
+    document.getElementById('slot-'+dragSlot).classList.remove('dragging');
+    dragSlot=-1;dragPiece=null;
+    renderTray();
+  }
+  updateHUD();
+}
+
+function getEventPos(e){
+  if(e.changedTouches&&e.changedTouches.length)
+    return{x:e.changedTouches[0].clientX,y:e.changedTouches[0].clientY};
+  if(e.touches&&e.touches.length)
+    return{x:e.touches[0].clientX,y:e.touches[0].clientY};
+  return{x:e.clientX,y:e.clientY};
+}
+
+function posToGrid(px,py,piece){
+  const gridEl=document.getElementById('grid');
+  const rect=gridEl.getBoundingClientRect();
+  const {w:pw,h:ph}=getBounds(piece.cells);
+  // Center piece under finger
+  const lx=px-rect.left-cellSize*pw*.5;
+  const ly=py-rect.top -cellSize*ph*.5 - cellSize*1.5; // offset above finger
+  const gx=Math.round(lx/cellSize);
+  const gy=Math.round(ly/cellSize);
+  return{gx,gy};
+}
+
+function showGhost(cells,ox,oy,valid){
+  cells.forEach(([cx,cy])=>{
+    const nx=ox+cx,ny=oy+cy;
+    if(nx>=0&&nx<GW&&ny>=0&&ny<GH){
+      const el=cellEl(nx,ny);
+      el.classList.add(valid?'ghost-valid':'ghost-invalid');
+      if(valid){
+        const col=COLORS[dragPiece.colorIdx%COLORS.length];
+        el.style.background=col.fill+'55';
+      }
+    }
+  });
+}
+
+function clearGhostCells(){
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+    const el=cellEl(x,y);
+    if(el.classList.contains('ghost-valid')||el.classList.contains('ghost-invalid')){
+      el.classList.remove('ghost-valid','ghost-invalid');
+      // restore original color
+      const v=grid[y][x];
+      if(v) setCell(x,y,v);
+      else el.style.background='';
+    }
+  }
+}
+
+// Events
+document.getElementById('tray').addEventListener('touchstart',e=>{
+  const slot=findSlot(e.target);
+  if(slot>=0){e.preventDefault();startDrag(slot,e);}
+},{passive:false});
+
+document.addEventListener('touchmove',e=>{
+  if(dragSlot>=0){e.preventDefault();moveDragGhost(e);}
+},{passive:false});
+
+document.addEventListener('touchend',e=>{
+  if(dragSlot>=0)endDrag(e);
+});
+
+document.getElementById('tray').addEventListener('mousedown',e=>{
+  const slot=findSlot(e.target);
+  if(slot>=0)startDrag(slot,e);
+});
+document.addEventListener('mousemove',e=>{if(dragSlot>=0)moveDragGhost(e);});
+document.addEventListener('mouseup',e=>{if(dragSlot>=0)endDrag(e);});
+
+function findSlot(el){
+  let cur=el;
+  while(cur&&cur!==document.body){
+    const id=cur.id;
+    if(id&&id.startsWith('slot-'))return+id.slice(5);
+    if(id&&id.startsWith('pc-'))return+id.slice(3);
+    cur=cur.parentElement;
+  }
+  return -1;
+}
+
+// ═══════════════════════════════════════════════════════════
+// GAME OVER
+// ═══════════════════════════════════════════════════════════
+function checkGameOver(){
+  for(const p of tray){
+    if(!p)continue;
+    for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)
+      if(canPlace(p.cells,x,y))return false;
+  }
+  gameOver=true;
+  if(score>best){best=score;localStorage.setItem('bpa_best',best);}
+  const stars=score>2000?3:score>800?2:1;
+  document.getElementById('over-sub').innerHTML=
+    `Score: <b style="color:#00E5FF">${score.toLocaleString()}</b><br>Melhor: <b style="color:#FFD600">${best.toLocaleString()}</b>`;
+  document.getElementById('over-stars').textContent='⭐'.repeat(stars)+'☆'.repeat(3-stars);
+  document.getElementById('over-panel').classList.add('show');
+  vibrate(90);
+  playTone(200,.3,.4);
+  return true;
+}
+
+function restartGame(){
+  gameOver=false;score=0;combo=0;
+  buildGrid();
+  tray=[null,null,null];
+  fillTray();
+  document.getElementById('over-panel').classList.remove('show');
+  updateHUD();
+}
+
+// ═══════════════════════════════════════════════════════════
+// HUD
+// ═══════════════════════════════════════════════════════════
+function updateHUD(){
+  document.getElementById('score-val').textContent=score.toLocaleString();
+  document.getElementById('best-val').textContent=best.toLocaleString();
+  document.getElementById('combo-val').textContent='x'+Math.max(1,combo);
+}
+
+// ═══════════════════════════════════════════════════════════
+// AUDIO (procedural — sem arquivos externos)
+// ═══════════════════════════════════════════════════════════
+let audioCtx;
+function getAudio(){
+  if(!audioCtx) audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  return audioCtx;
+}
+function playTone(freq,dur=.08,vol=.3){
+  try{
+    const ac=getAudio();
+    const osc=ac.createOscillator();
+    const gain=ac.createGain();
+    osc.connect(gain);gain.connect(ac.destination);
+    osc.type='sine';osc.frequency.value=freq;
+    gain.gain.setValueAtTime(vol,ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001,ac.currentTime+dur);
+    osc.start();osc.stop(ac.currentTime+dur);
+  }catch(e){}
+}
+function playChord(freqs){
+  freqs.forEach((f,i)=>setTimeout(()=>playTone(f,.12,.25),i*60));
+}
+
+// ═══════════════════════════════════════════════════════════
+// HAPTIC
+// ═══════════════════════════════════════════════════════════
+function vibrate(ms){
+  if(navigator.vibrate)navigator.vibrate(ms);
+}
+
+// ═══════════════════════════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════════════════════════
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+
+// ═══════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════
+window.addEventListener('load',()=>{
+  buildGrid();
+  fillTray();
+  updateHUD();
+  // Unlock audio on first touch
+  document.addEventListener('touchstart',()=>{
+    try{getAudio().resume();}catch(e){}
+  },{once:true});
+});
+
+window.addEventListener('resize',()=>{
+  buildGrid();
+  // Restore filled cells
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)if(grid[y][x])setCell(x,y,grid[y][x]);
+  renderTray();
+});
+</script>
+</body>
+</html>
